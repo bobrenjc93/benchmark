@@ -409,6 +409,9 @@ class TorchBenchmarkRunner(BenchmarkRunner):
             ):
                 continue
 
+            if self.should_skip_by_sample(model_name):
+                continue
+
             yield model_name
 
     def pick_grad(self, name, is_training):

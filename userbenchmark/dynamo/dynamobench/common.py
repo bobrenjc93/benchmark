@@ -10,6 +10,7 @@ import csv
 import dataclasses
 import functools
 import gc
+import hashlib
 import importlib
 import itertools
 import json
@@ -2115,6 +2116,13 @@ class BenchmarkRunner:
         )
         return start, end
 
+    def should_skip_by_sample(self, model_name):
+        sample_pct = getattr(self._args, "sample_pct", None)
+        if sample_pct is None:
+            return False
+        h = int(hashlib.md5(model_name.encode()).hexdigest(), 16) % 10000
+        return h >= sample_pct * 100
+
     def get_fsdp_auto_wrap_policy(self, model_name: str):
         from diffusers.models.transformer_2d import Transformer2DModel
         from torchbenchmark.models.nanogpt.model import Block
@@ -3280,8 +3288,24 @@ def should_diff_branch(args):
     return args.diff_branch != diff_branch_default
 
 
+def _pre_import_backends(args=None):
+    pre_parser = argparse.ArgumentParser(add_help=False)
+    pre_parser.add_argument("--import-backend", action="append", default=[])
+    pre_args, _ = pre_parser.parse_known_args(args)
+    for mod_name in pre_args.import_backend:
+        importlib.import_module(mod_name)
+
+
 def parse_args(args=None):
+    _pre_import_backends(args)
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--import-backend",
+        action="append",
+        default=[],
+        help="Import a Python module that registers a torch._dynamo backend "
+        "(e.g. --import-backend bobbackend). Can be repeated.",
+    )
     parser.add_argument(
         "--filter", "-k", action="append", help="filter benchmarks with regexp"
     )
@@ -3290,6 +3314,13 @@ def parse_args(args=None):
     )
     parser.add_argument(
         "--exclude-exact", action="append", help="filter benchmarks with exact match"
+    )
+    parser.add_argument(
+        "--sample-pct",
+        type=float,
+        default=None,
+        help="Run a deterministic subset of benchmarks (0-100). Uses consistent hashing "
+        "so that increasing the percentage always includes all previously selected models.",
     )
     parser.add_argument(
         "--total-partitions",

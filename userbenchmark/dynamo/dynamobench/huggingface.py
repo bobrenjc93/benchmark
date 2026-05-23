@@ -508,6 +508,8 @@ class HuggingfaceRunner(BenchmarkRunner):
                 or model_name in self.skip_models
             ):
                 continue
+            if self.should_skip_by_sample(model_name):
+                continue
             yield model_name
 
     @property
